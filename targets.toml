@@ -1,8 +1,12 @@
+# Maks tid per mål for hele sjekken, inkludert omdirigeringer.
 timeout_ms = 5000
+# Svartid måles til svarhodene er mottatt. Over denne grensen blir resultatet "degraded".
 slow_after_ms = 800
 concurrency = 8
 # Valgfritt. Uten denne sendes "helsesjekker/<versjon>".
 # user_agent = "helsesjekker/0.1 (contact: you@example.com)"
+# Valgfritt. Hvor mange omdirigeringer som følges (standard 5, 0 = ingen).
+# max_redirects = 5
 
 [[targets]]
 url = "https://example.com"
@@ -12,9 +16,11 @@ expected = 200
 url = "https://httpbin.org/status/503"
 expected = 200
 
+# Omdirigeres, så adressen den peker til sjekkes og vises under "redirects".
+# Med expected = 302 hadde den i stedet stoppet ved selve omdirigeringen.
 [[targets]]
 url = "http://httpbin.org/redirect/1"
-expected = 302
+expected = 200
 
 [[targets]]
 url = "https://does-not-exist.invalid"

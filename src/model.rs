@@ -54,7 +54,8 @@ pub struct CheckResult {
     pub url: String,
     #[serde(flatten)]
     pub outcome: Outcome,
-    /// Total tid for hele kjeden, inkludert eventuelle omdirigeringer.
+    /// Tid til svarhodene er mottatt, summert over hele kjeden av omdirigeringer.
+    /// Innholdet (body) leses ikke, så dette måler hvor raskt tjenesten begynner å svare.
     pub latency_ms: u64,
     pub checked_at_unix_ms: u64,
     /// Omdirigeringer som ble fulgt, i rekkefølge. Utelates fra JSON når tom.

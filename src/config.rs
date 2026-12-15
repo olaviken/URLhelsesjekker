@@ -9,6 +9,7 @@ use crate::model::Target;
 
 #[derive(Debug, Deserialize)]
 pub struct Config {
+    /// Maksimal tid per mål for hele sjekken, inkludert omdirigeringer.
     #[serde(default = "default_timeout_ms")]
     pub timeout_ms: u64,
     #[serde(default = "default_slow_after_ms")]

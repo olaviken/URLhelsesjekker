@@ -20,11 +20,13 @@ pub trait Probe {
 #[derive(Clone)]
 pub struct HttpProbe {
     client: Client,
+    timeout: Duration,
     slow_after: Duration,
     max_redirects: usize,
 }
 
 impl HttpProbe {
+    /// `timeout` er maksimal tid for hele sjekken, inkludert alle omdirigeringer.
     pub fn new(timeout: Duration, slow_after: Duration) -> Result<Self, reqwest::Error> {
         Self::with_user_agent(timeout, slow_after, DEFAULT_USER_AGENT)
     }
@@ -40,7 +42,7 @@ impl HttpProbe {
             .timeout(timeout)
             .redirect(Policy::none())
             .build()?;
-        Ok(Self { client, slow_after, max_redirects: DEFAULT_MAX_REDIRECTS })
+        Ok(Self { client, timeout, slow_after, max_redirects: DEFAULT_MAX_REDIRECTS })
     }
 
     /// Hvor mange omdirigeringer som følges. 0 slår det helt av.
@@ -62,9 +64,17 @@ impl Probe for HttpProbe {
 
         // Følg omdirigeringer så lenge svaret er en 3xx med gyldig Location,
         // statuskoden ikke er den vi forventer, og grensen ikke er nådd.
-        // Tidsavbruddet gjelder per forespørsel.
+        // Tidsavbruddet gjelder hele kjeden: hver forespørsel får det som er igjen.
         let response: Result<u16, ProbeError> = loop {
-            match self.client.get(&current).send().await {
+            let Some(remaining) = self
+                .timeout
+                .checked_sub(start.elapsed())
+                .filter(|left| !left.is_zero())
+            else {
+                break Err(ProbeError::Timeout);
+            };
+
+            match self.client.get(&current).timeout(remaining).send().await {
                 Err(err) => break Err(map_error(err)),
                 Ok(res) => {
                     let code = res.status().as_u16();
@@ -351,5 +361,55 @@ mod tests {
 
         assert_eq!(result.outcome, Outcome::Unhealthy { code: 302, expected: 200 });
         assert!(result.redirects.is_empty());
+    }
+
+    #[tokio::test]
+    async fn timeout_covers_whole_redirect_chain() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/a"))
+            .respond_with(
+                ResponseTemplate::new(302)
+                    .insert_header("Location", "/b")
+                    .set_delay(Duration::from_millis(150)),
+            )
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/b"))
+            .respond_with(ResponseTemplate::new(200).set_delay(Duration::from_millis(150)))
+            .mount(&server)
+            .await;
+
+        let target = Target { url: format!("{}/a", server.uri()), expected: 200 };
+        // Hver forespørsel tar 150 ms, men til sammen overskrider de 200 ms.
+        let result = probe_with(200, 1000).probe(&target).await;
+
+        assert_eq!(result.outcome, Outcome::Unreachable { error: ProbeError::Timeout });
+    }
+
+    #[tokio::test]
+    async fn redirect_chain_within_budget_is_healthy() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/a"))
+            .respond_with(
+                ResponseTemplate::new(302)
+                    .insert_header("Location", "/b")
+                    .set_delay(Duration::from_millis(50)),
+            )
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/b"))
+            .respond_with(ResponseTemplate::new(200).set_delay(Duration::from_millis(50)))
+            .mount(&server)
+            .await;
+
+        let target = Target { url: format!("{}/a", server.uri()), expected: 200 };
+        let result = probe_with(2000, 5000).probe(&target).await;
+
+        assert_eq!(result.outcome, Outcome::Healthy { code: 200 });
+        assert_eq!(result.redirects.len(), 1);
     }
 }
