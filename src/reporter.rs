@@ -42,6 +42,7 @@ mod tests {
             outcome,
             latency_ms: 12,
             checked_at_unix_ms: 1_700_000_000_000,
+            ip: None,
             redirects: vec![],
         }
     }
@@ -116,6 +117,7 @@ mod tests {
             from: "http://a.test/".into(),
             code: 301,
             to: "https://a.test/".into(),
+            ip: None,
         }];
         let without = result(Outcome::Healthy { code: 200 });
 
@@ -126,5 +128,18 @@ mod tests {
         assert_eq!(value[0]["redirects"][0]["code"], 301);
         assert_eq!(value[0]["redirects"][0]["to"], "https://a.test/");
         assert!(value[1].get("redirects").is_none());
+    }
+
+    #[test]
+    fn json_includes_ip_only_when_known() {
+        let mut known = result(Outcome::Healthy { code: 200 });
+        known.ip = Some("203.0.113.7".into());
+        let unknown = result(Outcome::Unreachable { error: ProbeError::Timeout });
+
+        let json = to_json(&[known, unknown]).unwrap();
+        let value: serde_json::Value = serde_json::from_str(&json).unwrap();
+
+        assert_eq!(value[0]["ip"], "203.0.113.7");
+        assert!(value[1].get("ip").is_none());
     }
 }

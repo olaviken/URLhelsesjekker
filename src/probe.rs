@@ -61,6 +61,7 @@ impl Probe for HttpProbe {
         let start = Instant::now();
         let mut current = target.url.clone();
         let mut redirects: Vec<Redirect> = Vec::new();
+        let mut final_ip: Option<String> = None;
 
         // Følg omdirigeringer så lenge svaret er en 3xx med gyldig Location,
         // statuskoden ikke er den vi forventer, og grensen ikke er nådd.
@@ -78,6 +79,7 @@ impl Probe for HttpProbe {
                 Err(err) => break Err(map_error(err)),
                 Ok(res) => {
                     let code = res.status().as_u16();
+                    let ip = res.remote_addr().map(|addr| addr.ip().to_string());
                     let wants_follow = code != target.expected
                         && res.status().is_redirection()
                         && redirects.len() < self.max_redirects;
@@ -88,11 +90,13 @@ impl Probe for HttpProbe {
                                 from: current.clone(),
                                 code,
                                 to: next.clone(),
+                                ip,
                             });
                             current = next;
                             continue;
                         }
                     }
+                    final_ip = ip;
                     break Ok(code);
                 }
             }
@@ -111,6 +115,7 @@ impl Probe for HttpProbe {
             outcome,
             latency_ms: latency.as_millis() as u64,
             checked_at_unix_ms,
+            ip: final_ip,
             redirects,
         }
     }
@@ -227,6 +232,7 @@ mod tests {
             result.outcome,
             Outcome::Unreachable { error: ProbeError::Connect(_) }
         ));
+        assert!(result.ip.is_none());
     }
 
     #[tokio::test]
@@ -298,14 +304,10 @@ mod tests {
         let result = probe_with(2000, 1000).probe(&target).await;
 
         assert_eq!(result.outcome, Outcome::Healthy { code: 200 });
-        assert_eq!(
-            result.redirects,
-            vec![Redirect {
-                from: format!("{}/gammel", server.uri()),
-                code: 301,
-                to: format!("{}/ny", server.uri()),
-            }]
-        );
+        assert_eq!(result.redirects.len(), 1);
+        assert_eq!(result.redirects[0].from, format!("{}/gammel", server.uri()));
+        assert_eq!(result.redirects[0].code, 301);
+        assert_eq!(result.redirects[0].to, format!("{}/ny", server.uri()));
     }
 
     #[tokio::test]
@@ -411,5 +413,41 @@ mod tests {
 
         assert_eq!(result.outcome, Outcome::Healthy { code: 200 });
         assert_eq!(result.redirects.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn records_remote_ip_of_final_response() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .respond_with(ResponseTemplate::new(200))
+            .mount(&server)
+            .await;
+
+        let target = Target { url: server.uri(), expected: 200 };
+        let result = probe_with(2000, 1000).probe(&target).await;
+
+        // Mock-serveren lytter på localhost.
+        assert_eq!(result.ip.as_deref(), Some("127.0.0.1"));
+    }
+
+    #[tokio::test]
+    async fn records_ip_for_each_redirect_hop() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/a"))
+            .respond_with(ResponseTemplate::new(302).insert_header("Location", "/b"))
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/b"))
+            .respond_with(ResponseTemplate::new(200))
+            .mount(&server)
+            .await;
+
+        let target = Target { url: format!("{}/a", server.uri()), expected: 200 };
+        let result = probe_with(2000, 1000).probe(&target).await;
+
+        assert_eq!(result.redirects[0].ip.as_deref(), Some("127.0.0.1"));
+        assert_eq!(result.ip.as_deref(), Some("127.0.0.1"));
     }
 }

@@ -46,6 +46,9 @@ pub struct Redirect {
     pub from: String,
     pub code: u16,
     pub to: String,
+    /// IP-adressen til serveren som sendte omdirigeringen, hvis kjent.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ip: Option<String>,
 }
 
 /// Resultatet av én sjekk.
@@ -58,6 +61,10 @@ pub struct CheckResult {
     /// Innholdet (body) leses ikke, så dette måler hvor raskt tjenesten begynner å svare.
     pub latency_ms: u64,
     pub checked_at_unix_ms: u64,
+    /// IP-adressen til serveren som ga det siste svaret. Mangler hvis vi ikke fikk svar.
+    /// Merk: bak en proxy er dette proxyens adresse.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ip: Option<String>,
     /// Omdirigeringer som ble fulgt, i rekkefølge. Utelates fra JSON når tom.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub redirects: Vec<Redirect>,
