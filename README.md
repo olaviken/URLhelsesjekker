@@ -1,5 +1,7 @@
 # URL helsesjekker
 
+[![CI](https://github.com/olaviken/URLhelsesjekker/actions/workflows/ci.yml/badge.svg)](https://github.com/olaviken/URLhelsesjekker/actions/workflows/ci.yml)
+
 Utviklet i samarbeid med Claude (Anthropic) som en måte å lære Rust på. Kommandolinjeverktøy i Rust som sjekker om nettsider og HTTP-endepunkter svarer som forventet. Alle mål sjekkes samtidig, og resultatet skrives som JSON.
 
 ## Funksjoner
