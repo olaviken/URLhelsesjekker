@@ -88,6 +88,4 @@ Testene bruker en lokal mock-server og trenger ikke internett.
 
 ## Lisens
 
-## Lisens
-
 MIT. Se [LICENSE](LICENSE).
