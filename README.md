@@ -2,7 +2,9 @@
 
 [![CI](https://github.com/olaviken/URLhelsesjekker/actions/workflows/ci.yml/badge.svg)](https://github.com/olaviken/URLhelsesjekker/actions/workflows/ci.yml)
 
-Utviklet i samarbeid med Claude (Anthropic) som en måte å lære Rust på. Kommandolinjeverktøy i Rust som sjekker om nettsider og HTTP-endepunkter svarer som forventet. Alle mål sjekkes samtidig, og resultatet skrives som JSON.
+Kommandolinjeverktøy i Rust som sjekker om nettsider og HTTP-endepunkter svarer som forventet. Alle mål sjekkes samtidig, og resultatet skrives som JSON.
+
+Utviklet i samarbeid med Claude (Anthropic) som en måte å lære Rust på.
 
 ## Funksjoner
 
@@ -15,9 +17,11 @@ Utviklet i samarbeid med Claude (Anthropic) som en måte å lære Rust på. Komm
 
 ## Kom i gang
 
-Krever Rust 1.85 eller nyere ([rustup](https://rustup.rs)).
+Krever Rust 1.88 eller nyere ([rustup](https://rustup.rs)).
 
 ```sh
+git clone https://github.com/olaviken/URLhelsesjekker.git
+cd URLhelsesjekker
 cargo build --release
 cargo run --release -- targets.toml
 ```
@@ -25,7 +29,11 @@ cargo run --release -- targets.toml
 Programmet ligger i `target/release/` og kan kjøres direkte:
 
 ```sh
-helsesjekker targets.toml > resultat.json
+# Linux og macOS
+./target/release/helsesjekker targets.toml > resultat.json
+
+# Windows (PowerShell)
+.\target\release\helsesjekker.exe targets.toml > resultat.json
 ```
 
 JSON skrives til stdout, og en kort oppsummering til stderr.
