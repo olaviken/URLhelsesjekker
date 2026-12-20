@@ -1,4 +1,4 @@
-# helsesjekker
+# URL helsesjekker
 
 Utviklet i samarbeid med Claude (Anthropic) som en måte å lære Rust på. Kommandolinjeverktøy i Rust som sjekker om nettsider og HTTP-endepunkter svarer som forventet. Alle mål sjekkes samtidig, og resultatet skrives som JSON.
 
