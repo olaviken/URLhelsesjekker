@@ -60,11 +60,16 @@ mod tests {
     fn exit_code_is_one_when_any_target_fails() {
         let results = [
             result(Outcome::Healthy { code: 200 }),
-            result(Outcome::Unhealthy { code: 503, expected: 200 }),
+            result(Outcome::Unhealthy {
+                code: 503,
+                expected: 200,
+            }),
         ];
         assert_eq!(exit_code(&results), 1);
 
-        let results = [result(Outcome::Unreachable { error: ProbeError::Timeout })];
+        let results = [result(Outcome::Unreachable {
+            error: ProbeError::Timeout,
+        })];
         assert_eq!(exit_code(&results), 1);
     }
 
@@ -79,8 +84,13 @@ mod tests {
             result(Outcome::Healthy { code: 200 }),
             result(Outcome::Healthy { code: 200 }),
             result(Outcome::Degraded { code: 200 }),
-            result(Outcome::Unhealthy { code: 500, expected: 200 }),
-            result(Outcome::Unreachable { error: ProbeError::Timeout }),
+            result(Outcome::Unhealthy {
+                code: 500,
+                expected: 200,
+            }),
+            result(Outcome::Unreachable {
+                error: ProbeError::Timeout,
+            }),
         ];
         assert_eq!(
             summary(&results),
@@ -90,7 +100,11 @@ mod tests {
 
     #[test]
     fn json_contains_flattened_status_fields() {
-        let json = to_json(&[result(Outcome::Unhealthy { code: 503, expected: 200 })]).unwrap();
+        let json = to_json(&[result(Outcome::Unhealthy {
+            code: 503,
+            expected: 200,
+        })])
+        .unwrap();
         let value: serde_json::Value = serde_json::from_str(&json).unwrap();
 
         assert_eq!(value[0]["url"], "http://example.test");
@@ -102,8 +116,10 @@ mod tests {
 
     #[test]
     fn json_describes_unreachable_error() {
-        let json =
-            to_json(&[result(Outcome::Unreachable { error: ProbeError::Timeout })]).unwrap();
+        let json = to_json(&[result(Outcome::Unreachable {
+            error: ProbeError::Timeout,
+        })])
+        .unwrap();
         let value: serde_json::Value = serde_json::from_str(&json).unwrap();
 
         assert_eq!(value[0]["status"], "unreachable");
@@ -134,7 +150,9 @@ mod tests {
     fn json_includes_ip_only_when_known() {
         let mut known = result(Outcome::Healthy { code: 200 });
         known.ip = Some("203.0.113.7".into());
-        let unknown = result(Outcome::Unreachable { error: ProbeError::Timeout });
+        let unknown = result(Outcome::Unreachable {
+            error: ProbeError::Timeout,
+        });
 
         let json = to_json(&[known, unknown]).unwrap();
         let value: serde_json::Value = serde_json::from_str(&json).unwrap();

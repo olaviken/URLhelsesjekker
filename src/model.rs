@@ -26,7 +26,10 @@ pub enum Outcome {
 impl Outcome {
     /// Brukes til exit-kode: `Degraded` regnes som oppe.
     pub fn is_failure(&self) -> bool {
-        matches!(self, Outcome::Unhealthy { .. } | Outcome::Unreachable { .. })
+        matches!(
+            self,
+            Outcome::Unhealthy { .. } | Outcome::Unreachable { .. }
+        )
     }
 }
 
@@ -108,14 +111,31 @@ mod tests {
     #[test]
     fn wrong_code_is_unhealthy_even_if_fast() {
         let o = classify(503, 200, Duration::from_millis(10), SLOW);
-        assert_eq!(o, Outcome::Unhealthy { code: 503, expected: 200 });
+        assert_eq!(
+            o,
+            Outcome::Unhealthy {
+                code: 503,
+                expected: 200
+            }
+        );
     }
 
     #[test]
     fn failure_flag_matches_exit_code_rules() {
         assert!(!Outcome::Healthy { code: 200 }.is_failure());
         assert!(!Outcome::Degraded { code: 200 }.is_failure());
-        assert!(Outcome::Unhealthy { code: 500, expected: 200 }.is_failure());
-        assert!(Outcome::Unreachable { error: ProbeError::Timeout }.is_failure());
+        assert!(
+            Outcome::Unhealthy {
+                code: 500,
+                expected: 200
+            }
+            .is_failure()
+        );
+        assert!(
+            Outcome::Unreachable {
+                error: ProbeError::Timeout
+            }
+            .is_failure()
+        );
     }
 }

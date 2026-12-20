@@ -2,9 +2,9 @@ use std::error::Error as _;
 use std::future::Future;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use reqwest::{header::LOCATION, redirect::Policy, Client, Response};
+use reqwest::{Client, Response, header::LOCATION, redirect::Policy};
 
-use crate::model::{classify, CheckResult, Outcome, ProbeError, Redirect, Target};
+use crate::model::{CheckResult, Outcome, ProbeError, Redirect, Target, classify};
 
 /// Sendes som `User-Agent` hvis konfigurasjonen ikke setter en egen.
 /// Enkelte tjenester (f.eks. Wikipedia) avviser forespørsler uten.
@@ -42,7 +42,12 @@ impl HttpProbe {
             .timeout(timeout)
             .redirect(Policy::none())
             .build()?;
-        Ok(Self { client, timeout, slow_after, max_redirects: DEFAULT_MAX_REDIRECTS })
+        Ok(Self {
+            client,
+            timeout,
+            slow_after,
+            max_redirects: DEFAULT_MAX_REDIRECTS,
+        })
     }
 
     /// Hvor mange omdirigeringer som følges. 0 slår det helt av.
@@ -84,17 +89,15 @@ impl Probe for HttpProbe {
                         && res.status().is_redirection()
                         && redirects.len() < self.max_redirects;
 
-                    if wants_follow {
-                        if let Some(next) = next_location(&res) {
-                            redirects.push(Redirect {
-                                from: current.clone(),
-                                code,
-                                to: next.clone(),
-                                ip,
-                            });
-                            current = next;
-                            continue;
-                        }
+                    if wants_follow && let Some(next) = next_location(&res) {
+                        redirects.push(Redirect {
+                            from: current.clone(),
+                            code,
+                            to: next.clone(),
+                            ip,
+                        });
+                        current = next;
+                        continue;
                     }
                     final_ip = ip;
                     break Ok(code);
@@ -156,12 +159,16 @@ fn map_error(err: reqwest::Error) -> ProbeError {
 mod tests {
     use super::*;
     use wiremock::{
-        matchers::{header, method, path},
         Mock, MockServer, ResponseTemplate,
+        matchers::{header, method, path},
     };
 
     fn probe_with(timeout_ms: u64, slow_ms: u64) -> HttpProbe {
-        HttpProbe::new(Duration::from_millis(timeout_ms), Duration::from_millis(slow_ms)).unwrap()
+        HttpProbe::new(
+            Duration::from_millis(timeout_ms),
+            Duration::from_millis(slow_ms),
+        )
+        .unwrap()
     }
 
     #[tokio::test]
@@ -173,7 +180,10 @@ mod tests {
             .mount(&server)
             .await;
 
-        let target = Target { url: server.uri(), expected: 301 };
+        let target = Target {
+            url: server.uri(),
+            expected: 301,
+        };
         let result = probe_with(2000, 1000).probe(&target).await;
 
         assert_eq!(result.outcome, Outcome::Healthy { code: 301 });
@@ -188,10 +198,19 @@ mod tests {
             .mount(&server)
             .await;
 
-        let target = Target { url: server.uri(), expected: 200 };
+        let target = Target {
+            url: server.uri(),
+            expected: 200,
+        };
         let result = probe_with(2000, 1000).probe(&target).await;
 
-        assert_eq!(result.outcome, Outcome::Unhealthy { code: 503, expected: 200 });
+        assert_eq!(
+            result.outcome,
+            Outcome::Unhealthy {
+                code: 503,
+                expected: 200
+            }
+        );
     }
 
     #[tokio::test]
@@ -202,7 +221,10 @@ mod tests {
             .mount(&server)
             .await;
 
-        let target = Target { url: server.uri(), expected: 200 };
+        let target = Target {
+            url: server.uri(),
+            expected: 200,
+        };
         let result = probe_with(2000, 100).probe(&target).await;
 
         assert_eq!(result.outcome, Outcome::Degraded { code: 200 });
@@ -216,21 +238,34 @@ mod tests {
             .mount(&server)
             .await;
 
-        let target = Target { url: server.uri(), expected: 200 };
+        let target = Target {
+            url: server.uri(),
+            expected: 200,
+        };
         let result = probe_with(200, 100).probe(&target).await;
 
-        assert_eq!(result.outcome, Outcome::Unreachable { error: ProbeError::Timeout });
+        assert_eq!(
+            result.outcome,
+            Outcome::Unreachable {
+                error: ProbeError::Timeout
+            }
+        );
     }
 
     #[tokio::test]
     async fn refused_connection_is_unreachable() {
         // Port 1 er nesten aldri åpen lokalt
-        let target = Target { url: "http://127.0.0.1:1".into(), expected: 200 };
+        let target = Target {
+            url: "http://127.0.0.1:1".into(),
+            expected: 200,
+        };
         let result = probe_with(1000, 500).probe(&target).await;
 
         assert!(matches!(
             result.outcome,
-            Outcome::Unreachable { error: ProbeError::Connect(_) }
+            Outcome::Unreachable {
+                error: ProbeError::Connect(_)
+            }
         ));
         assert!(result.ip.is_none());
     }
@@ -246,7 +281,10 @@ mod tests {
             .mount(&server)
             .await;
 
-        let target = Target { url: server.uri(), expected: 200 };
+        let target = Target {
+            url: server.uri(),
+            expected: 200,
+        };
         let result = probe_with(2000, 1000).probe(&target).await;
 
         assert_eq!(result.outcome, Outcome::Healthy { code: 200 });
@@ -256,7 +294,10 @@ mod tests {
     async fn sends_custom_user_agent() {
         let server = MockServer::start().await;
         Mock::given(method("GET"))
-            .and(header("user-agent", "min-sjekk/9.9 (kontakt: test@example.com)"))
+            .and(header(
+                "user-agent",
+                "min-sjekk/9.9 (kontakt: test@example.com)",
+            ))
             .respond_with(ResponseTemplate::new(200))
             .expect(1)
             .mount(&server)
@@ -268,7 +309,10 @@ mod tests {
             "min-sjekk/9.9 (kontakt: test@example.com)",
         )
         .unwrap();
-        let target = Target { url: server.uri(), expected: 200 };
+        let target = Target {
+            url: server.uri(),
+            expected: 200,
+        };
         let result = probe.probe(&target).await;
 
         assert_eq!(result.outcome, Outcome::Healthy { code: 200 });
@@ -300,7 +344,10 @@ mod tests {
             .mount(&server)
             .await;
 
-        let target = Target { url: format!("{}/gammel", server.uri()), expected: 200 };
+        let target = Target {
+            url: format!("{}/gammel", server.uri()),
+            expected: 200,
+        };
         let result = probe_with(2000, 1000).probe(&target).await;
 
         assert_eq!(result.outcome, Outcome::Healthy { code: 200 });
@@ -324,10 +371,19 @@ mod tests {
             .mount(&server)
             .await;
 
-        let target = Target { url: format!("{}/a", server.uri()), expected: 200 };
+        let target = Target {
+            url: format!("{}/a", server.uri()),
+            expected: 200,
+        };
         let result = probe_with(2000, 1000).probe(&target).await;
 
-        assert_eq!(result.outcome, Outcome::Unhealthy { code: 503, expected: 200 });
+        assert_eq!(
+            result.outcome,
+            Outcome::Unhealthy {
+                code: 503,
+                expected: 200
+            }
+        );
         assert_eq!(result.redirects.len(), 1);
     }
 
@@ -342,10 +398,22 @@ mod tests {
             .mount(&server)
             .await;
 
-        let target = Target { url: format!("{}/loop", server.uri()), expected: 200 };
-        let result = probe_with(2000, 1000).with_max_redirects(2).probe(&target).await;
+        let target = Target {
+            url: format!("{}/loop", server.uri()),
+            expected: 200,
+        };
+        let result = probe_with(2000, 1000)
+            .with_max_redirects(2)
+            .probe(&target)
+            .await;
 
-        assert_eq!(result.outcome, Outcome::Unhealthy { code: 302, expected: 200 });
+        assert_eq!(
+            result.outcome,
+            Outcome::Unhealthy {
+                code: 302,
+                expected: 200
+            }
+        );
         assert_eq!(result.redirects.len(), 2);
     }
 
@@ -358,10 +426,22 @@ mod tests {
             .mount(&server)
             .await;
 
-        let target = Target { url: server.uri(), expected: 200 };
-        let result = probe_with(2000, 1000).with_max_redirects(0).probe(&target).await;
+        let target = Target {
+            url: server.uri(),
+            expected: 200,
+        };
+        let result = probe_with(2000, 1000)
+            .with_max_redirects(0)
+            .probe(&target)
+            .await;
 
-        assert_eq!(result.outcome, Outcome::Unhealthy { code: 302, expected: 200 });
+        assert_eq!(
+            result.outcome,
+            Outcome::Unhealthy {
+                code: 302,
+                expected: 200
+            }
+        );
         assert!(result.redirects.is_empty());
     }
 
@@ -383,11 +463,19 @@ mod tests {
             .mount(&server)
             .await;
 
-        let target = Target { url: format!("{}/a", server.uri()), expected: 200 };
+        let target = Target {
+            url: format!("{}/a", server.uri()),
+            expected: 200,
+        };
         // Hver forespørsel tar 150 ms, men til sammen overskrider de 200 ms.
         let result = probe_with(200, 1000).probe(&target).await;
 
-        assert_eq!(result.outcome, Outcome::Unreachable { error: ProbeError::Timeout });
+        assert_eq!(
+            result.outcome,
+            Outcome::Unreachable {
+                error: ProbeError::Timeout
+            }
+        );
     }
 
     #[tokio::test]
@@ -408,7 +496,10 @@ mod tests {
             .mount(&server)
             .await;
 
-        let target = Target { url: format!("{}/a", server.uri()), expected: 200 };
+        let target = Target {
+            url: format!("{}/a", server.uri()),
+            expected: 200,
+        };
         let result = probe_with(2000, 5000).probe(&target).await;
 
         assert_eq!(result.outcome, Outcome::Healthy { code: 200 });
@@ -423,7 +514,10 @@ mod tests {
             .mount(&server)
             .await;
 
-        let target = Target { url: server.uri(), expected: 200 };
+        let target = Target {
+            url: server.uri(),
+            expected: 200,
+        };
         let result = probe_with(2000, 1000).probe(&target).await;
 
         // Mock-serveren lytter på localhost.
@@ -444,7 +538,10 @@ mod tests {
             .mount(&server)
             .await;
 
-        let target = Target { url: format!("{}/a", server.uri()), expected: 200 };
+        let target = Target {
+            url: format!("{}/a", server.uri()),
+            expected: 200,
+        };
         let result = probe_with(2000, 1000).probe(&target).await;
 
         assert_eq!(result.redirects[0].ip.as_deref(), Some("127.0.0.1"));

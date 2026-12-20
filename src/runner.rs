@@ -31,7 +31,10 @@ mod tests {
 
     impl FakeProbe {
         fn new() -> Self {
-            Self { active: AtomicUsize::new(0), max_seen: AtomicUsize::new(0) }
+            Self {
+                active: AtomicUsize::new(0),
+                max_seen: AtomicUsize::new(0),
+            }
         }
     }
 
@@ -47,7 +50,9 @@ mod tests {
             self.active.fetch_sub(1, SeqCst);
             CheckResult {
                 url: target.url.clone(),
-                outcome: Outcome::Healthy { code: target.expected },
+                outcome: Outcome::Healthy {
+                    code: target.expected,
+                },
                 latency_ms: 0,
                 checked_at_unix_ms: 0,
                 ip: None,
@@ -58,7 +63,10 @@ mod tests {
 
     fn targets(n: usize) -> Vec<Target> {
         (0..n)
-            .map(|i| Target { url: format!("http://host-{i}.test"), expected: 200 })
+            .map(|i| Target {
+                url: format!("http://host-{i}.test"),
+                expected: 200,
+            })
             .collect()
     }
 

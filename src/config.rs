@@ -76,15 +76,19 @@ impl Config {
             return Err(ConfigError::Invalid("no targets listed".into()));
         }
         if self.concurrency == 0 {
-            return Err(ConfigError::Invalid("concurrency must be at least 1".into()));
+            return Err(ConfigError::Invalid(
+                "concurrency must be at least 1".into(),
+            ));
         }
         if self.timeout_ms == 0 {
-            return Err(ConfigError::Invalid("timeout_ms must be greater than 0".into()));
+            return Err(ConfigError::Invalid(
+                "timeout_ms must be greater than 0".into(),
+            ));
         }
-        if let Some(ua) = &self.user_agent {
-            if ua.trim().is_empty() {
-                return Err(ConfigError::Invalid("user_agent must not be blank".into()));
-            }
+        if let Some(ua) = &self.user_agent
+            && ua.trim().is_empty()
+        {
+            return Err(ConfigError::Invalid("user_agent must not be blank".into()));
         }
         for t in &self.targets {
             if !(t.url.starts_with("http://") || t.url.starts_with("https://")) {
