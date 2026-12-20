@@ -2,7 +2,10 @@
 name = "helsesjekker"
 version = "0.1.0"
 edition = "2024"
+rust-version = "1.88"
+description = "Kommandolinjeverktøy som sjekker mange nettadresser samtidig og rapporterer status som JSON"
 license = "MIT"
+repository = "https://github.com/olaviken/URLhelsesjekker"
 
 [dependencies]
 futures = "0.3.34"
