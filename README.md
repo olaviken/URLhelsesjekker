@@ -1,4 +1,91 @@
-# Helsesjekker
+# helsesjekker
 
-Et RUST program lagd for å ta nettadresser fra en targets.toml fil og sjekke hvor god kontakt man får til adressen. 
-Sjekker også responstid i MS også
+Kommandolinjeverktøy i Rust som sjekker om nettsider og HTTP-endepunkter svarer som forventet. Alle mål sjekkes samtidig, og resultatet skrives som JSON.
+
+## Funksjoner
+
+- Samtidige sjekker med justerbar grense
+- Forventet statuskode per mål
+- Måler svartid og markerer trege svar
+- Følger omdirigeringer og sjekker adressen de ender på
+- Registrerer IP-adressen til serveren som svarte
+- Avslutningskoder som passer i skript
+
+## Kom i gang
+
+Krever Rust 1.85 eller nyere ([rustup](https://rustup.rs)).
+
+```sh
+cargo build --release
+cargo run --release -- targets.toml
+```
+
+Programmet ligger i `target/release/` og kan kjøres direkte:
+
+```sh
+helsesjekker targets.toml > resultat.json
+```
+
+JSON skrives til stdout, og en kort oppsummering til stderr.
+
+## Konfigurasjon
+
+```toml
+timeout_ms = 5000      # maks tid per mål, inkludert omdirigeringer (standard 5000)
+slow_after_ms = 800    # svartid over dette gir "degraded" (standard 1000)
+concurrency = 8        # maks samtidige sjekker (standard 8)
+# user_agent = "helsesjekker/0.1 (contact: deg@example.com)"
+# max_redirects = 5    # 0 slår av omdirigering (standard 5)
+
+[[targets]]
+url = "https://example.com"
+expected = 200
+```
+
+Omdirigeringer følges når statuskoden ikke er den du forventer. Sett `expected = 301` hvis du vil sjekke at selve omdirigeringen er på plass.
+
+## Statuser
+
+| Status | Betydning |
+|---|---|
+| `healthy` | Riktig statuskode, innen svartidsgrensen |
+| `degraded` | Riktig statuskode, men for tregt (regnes som oppe) |
+| `unhealthy` | Svar med feil statuskode |
+| `unreachable` | Ingen svar: tidsavbrudd, DNS-feil eller avvist tilkobling |
+
+## Utdata
+
+```json
+[
+  {
+    "url": "https://example.com",
+    "status": "healthy",
+    "code": 200,
+    "latency_ms": 143,
+    "checked_at_unix_ms": 1765900000000,
+    "ip": "93.184.216.34"
+  }
+]
+```
+
+Omdirigeringer vises under `redirects` når de ble fulgt.
+
+## Avslutningskoder
+
+| Kode | Betydning |
+|---|---|
+| `0` | Alle mål er oppe |
+| `1` | Minst ett mål er `unhealthy` eller `unreachable` |
+| `2` | Feil i bruk eller konfigurasjon |
+
+## Utvikling
+
+```sh
+cargo test
+```
+
+Testene bruker en lokal mock-server og trenger ikke internett.
+
+## Lisens
+
+Legg inn lisensen du velger her.
