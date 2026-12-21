@@ -57,6 +57,7 @@ mod tests {
                 checked_at_unix_ms: 0,
                 ip: None,
                 redirects: vec![],
+                cert: None,
             }
         }
     }

@@ -2,9 +2,10 @@ use std::error::Error as _;
 use std::future::Future;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use reqwest::{Client, Response, header::LOCATION, redirect::Policy};
+use reqwest::{Client, Response, header::LOCATION, redirect::Policy, tls::TlsInfo};
 
-use crate::model::{CheckResult, Outcome, ProbeError, Redirect, Target, classify};
+use crate::cert::cert_info;
+use crate::model::{CertInfo, CheckResult, Outcome, ProbeError, Redirect, Target, classify};
 
 /// Sendes som `User-Agent` hvis konfigurasjonen ikke setter en egen.
 /// Enkelte tjenester (f.eks. Wikipedia) avviser forespørsler uten.
@@ -12,6 +13,9 @@ pub const DEFAULT_USER_AGENT: &str = concat!("helsesjekker/", env!("CARGO_PKG_VE
 
 /// Hvor mange omdirigeringer som følges som standard.
 pub const DEFAULT_MAX_REDIRECTS: usize = 5;
+
+/// Antall dager før utløp der et sertifikat gir "degraded" som standard.
+pub const DEFAULT_CERT_WARN_DAYS: u32 = 14;
 
 pub trait Probe {
     fn probe(&self, target: &Target) -> impl Future<Output = CheckResult> + Send;
@@ -23,6 +27,7 @@ pub struct HttpProbe {
     timeout: Duration,
     slow_after: Duration,
     max_redirects: usize,
+    cert_warn_days: u32,
 }
 
 impl HttpProbe {
@@ -41,18 +46,27 @@ impl HttpProbe {
             .user_agent(user_agent)
             .timeout(timeout)
             .redirect(Policy::none())
+            .tls_info(true)
             .build()?;
         Ok(Self {
             client,
             timeout,
             slow_after,
             max_redirects: DEFAULT_MAX_REDIRECTS,
+            cert_warn_days: DEFAULT_CERT_WARN_DAYS,
         })
     }
 
     /// Hvor mange omdirigeringer som følges. 0 slår det helt av.
     pub fn with_max_redirects(mut self, max_redirects: usize) -> Self {
         self.max_redirects = max_redirects;
+        self
+    }
+
+    /// Antall dager før sertifikatet utløper der et ellers friskt svar blir "degraded".
+    /// 0 slår advarselen av.
+    pub fn with_cert_warn_days(mut self, cert_warn_days: u32) -> Self {
+        self.cert_warn_days = cert_warn_days;
         self
     }
 }
@@ -67,6 +81,7 @@ impl Probe for HttpProbe {
         let mut current = target.url.clone();
         let mut redirects: Vec<Redirect> = Vec::new();
         let mut final_ip: Option<String> = None;
+        let mut final_cert: Option<CertInfo> = None;
 
         // Følg omdirigeringer så lenge svaret er en 3xx med gyldig Location,
         // statuskoden ikke er den vi forventer, og grensen ikke er nådd.
@@ -100,6 +115,7 @@ impl Probe for HttpProbe {
                         continue;
                     }
                     final_ip = ip;
+                    final_cert = certificate_info(&res, unix_now_secs());
                     break Ok(code);
                 }
             }
@@ -112,6 +128,7 @@ impl Probe for HttpProbe {
             Ok(code) => classify(code, target.expected, latency, self.slow_after),
             Err(error) => Outcome::Unreachable { error },
         };
+        let outcome = apply_cert_warning(outcome, final_cert.as_ref(), self.cert_warn_days);
 
         CheckResult {
             url: target.url.clone(),
@@ -120,7 +137,33 @@ impl Probe for HttpProbe {
             checked_at_unix_ms,
             ip: final_ip,
             redirects,
+            cert: final_cert,
         }
+    }
+}
+
+fn unix_now_secs() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64)
+}
+
+/// Leser utløpsdatoen fra sertifikatet i svaret. `None` for http eller hvis det ikke kan leses.
+fn certificate_info(res: &Response, now_unix: i64) -> Option<CertInfo> {
+    let tls = res.extensions().get::<TlsInfo>()?;
+    cert_info(tls.peer_certificate()?, now_unix)
+}
+
+/// Et ellers friskt svar blir `Degraded` når sertifikatet snart utløper.
+/// Andre utfall endres ikke. `warn_days == 0` slår advarselen av.
+fn apply_cert_warning(outcome: Outcome, cert: Option<&CertInfo>, warn_days: u32) -> Outcome {
+    match (outcome, cert) {
+        (Outcome::Healthy { code }, Some(cert))
+            if warn_days > 0 && cert.days_remaining < i64::from(warn_days) =>
+        {
+            Outcome::Degraded { code }
+        }
+        (outcome, _) => outcome,
     }
 }
 
@@ -169,6 +212,80 @@ mod tests {
             Duration::from_millis(slow_ms),
         )
         .unwrap()
+    }
+
+    fn cert(days_remaining: i64) -> CertInfo {
+        CertInfo {
+            expires: "2030-01-01".into(),
+            days_remaining,
+        }
+    }
+
+    #[test]
+    fn expiring_cert_turns_healthy_into_degraded() {
+        let outcome = apply_cert_warning(Outcome::Healthy { code: 200 }, Some(&cert(13)), 14);
+        assert_eq!(outcome, Outcome::Degraded { code: 200 });
+    }
+
+    #[test]
+    fn expired_cert_turns_healthy_into_degraded() {
+        let outcome = apply_cert_warning(Outcome::Healthy { code: 200 }, Some(&cert(-2)), 14);
+        assert_eq!(outcome, Outcome::Degraded { code: 200 });
+    }
+
+    #[test]
+    fn cert_at_the_limit_is_still_healthy() {
+        let outcome = apply_cert_warning(Outcome::Healthy { code: 200 }, Some(&cert(14)), 14);
+        assert_eq!(outcome, Outcome::Healthy { code: 200 });
+    }
+
+    #[test]
+    fn warning_can_be_switched_off() {
+        let outcome = apply_cert_warning(Outcome::Healthy { code: 200 }, Some(&cert(1)), 0);
+        assert_eq!(outcome, Outcome::Healthy { code: 200 });
+    }
+
+    #[test]
+    fn missing_cert_changes_nothing() {
+        let outcome = apply_cert_warning(Outcome::Healthy { code: 200 }, None, 14);
+        assert_eq!(outcome, Outcome::Healthy { code: 200 });
+    }
+
+    #[test]
+    fn cert_warning_never_hides_a_failure() {
+        let unhealthy = Outcome::Unhealthy {
+            code: 503,
+            expected: 200,
+        };
+        assert_eq!(
+            apply_cert_warning(unhealthy.clone(), Some(&cert(1)), 14),
+            unhealthy
+        );
+        let unreachable = Outcome::Unreachable {
+            error: ProbeError::Timeout,
+        };
+        assert_eq!(
+            apply_cert_warning(unreachable.clone(), Some(&cert(1)), 14),
+            unreachable
+        );
+    }
+
+    #[tokio::test]
+    async fn http_targets_have_no_cert() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .respond_with(ResponseTemplate::new(200))
+            .mount(&server)
+            .await;
+
+        let target = Target {
+            url: server.uri(),
+            expected: 200,
+        };
+        let result = probe_with(2000, 1000).probe(&target).await;
+
+        assert_eq!(result.outcome, Outcome::Healthy { code: 200 });
+        assert!(result.cert.is_none());
     }
 
     #[tokio::test]

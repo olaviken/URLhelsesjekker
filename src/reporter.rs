@@ -5,6 +5,11 @@ pub fn to_json(results: &[CheckResult]) -> serde_json::Result<String> {
     serde_json::to_string_pretty(results)
 }
 
+/// Alle resultater som kompakt JSON på én linje. Brukes i overvåkingsmodus.
+pub fn to_json_line(results: &[CheckResult]) -> serde_json::Result<String> {
+    serde_json::to_string(results)
+}
+
 /// Kort oppsummering på én linje, til stderr.
 pub fn summary(results: &[CheckResult]) -> String {
     let (mut healthy, mut degraded, mut unhealthy, mut unreachable) = (0, 0, 0, 0);
@@ -44,6 +49,7 @@ mod tests {
             checked_at_unix_ms: 1_700_000_000_000,
             ip: None,
             redirects: vec![],
+            cert: None,
         }
     }
 
@@ -124,6 +130,31 @@ mod tests {
 
         assert_eq!(value[0]["status"], "unreachable");
         assert_eq!(value[0]["error"]["kind"], "timeout");
+    }
+
+    #[test]
+    fn json_line_is_compact_and_parses_back() {
+        let line = to_json_line(&[result(Outcome::Healthy { code: 200 })]).unwrap();
+        assert!(!line.contains('\n'));
+        let value: serde_json::Value = serde_json::from_str(&line).unwrap();
+        assert_eq!(value[0]["status"], "healthy");
+    }
+
+    #[test]
+    fn json_includes_cert_only_when_known() {
+        let mut with = result(Outcome::Healthy { code: 200 });
+        with.cert = Some(crate::model::CertInfo {
+            expires: "2030-01-01".into(),
+            days_remaining: 42,
+        });
+        let without = result(Outcome::Healthy { code: 200 });
+
+        let json = to_json(&[with, without]).unwrap();
+        let value: serde_json::Value = serde_json::from_str(&json).unwrap();
+
+        assert_eq!(value[0]["cert"]["expires"], "2030-01-01");
+        assert_eq!(value[0]["cert"]["days_remaining"], 42);
+        assert!(value[1].get("cert").is_none());
     }
 
     #[test]

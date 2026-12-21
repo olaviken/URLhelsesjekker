@@ -7,6 +7,8 @@ concurrency = 8
 # user_agent = "helsesjekker/0.1 (contact: you@example.com)"
 # Valgfritt. Hvor mange omdirigeringer som følges (standard 5, 0 = ingen).
 # max_redirects = 5
+# Valgfritt. Ellers-friske https-mål blir "degraded" når sertifikatet utløper om færre dager (standard 14, 0 = av).
+# cert_warn_days = 14
 
 [[targets]]
 url = "https://example.com"

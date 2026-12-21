@@ -21,6 +21,10 @@ pub struct Config {
     /// Hvor mange omdirigeringer som følges. 0 slår det av.
     #[serde(default = "default_max_redirects")]
     pub max_redirects: usize,
+    /// Et vellykket svar blir "degraded" hvis sertifikatet utløper om færre dager enn dette.
+    /// 0 slår advarselen av (sertifikatet rapporteres fortsatt).
+    #[serde(default = "default_cert_warn_days")]
+    pub cert_warn_days: u32,
     pub targets: Vec<Target>,
 }
 
@@ -38,6 +42,10 @@ fn default_concurrency() -> usize {
 
 fn default_max_redirects() -> usize {
     5
+}
+
+fn default_cert_warn_days() -> u32 {
+    14
 }
 
 #[derive(Debug)]
@@ -97,6 +105,12 @@ impl Config {
                     t.url
                 )));
             }
+            if !(100..=599).contains(&t.expected) {
+                return Err(ConfigError::Invalid(format!(
+                    "expected status code must be between 100 and 599: {} (for {})",
+                    t.expected, t.url
+                )));
+            }
         }
         Ok(())
     }
@@ -152,6 +166,52 @@ mod tests {
         assert_eq!(cfg.concurrency, 8);
         assert_eq!(cfg.user_agent, None);
         assert_eq!(cfg.max_redirects, 5);
+        assert_eq!(cfg.cert_warn_days, 14);
+    }
+
+    #[test]
+    fn parses_cert_warn_days() {
+        let cfg = Config::parse(
+            r#"
+            cert_warn_days = 0
+
+            [[targets]]
+            url = "https://example.com"
+            expected = 200
+            "#,
+        )
+        .unwrap();
+
+        assert_eq!(cfg.cert_warn_days, 0);
+    }
+
+    fn config_with_expected(expected: u32) -> Result<Config, ConfigError> {
+        Config::parse(&format!(
+            "[[targets]]\nurl = \"https://example.com\"\nexpected = {expected}\n"
+        ))
+    }
+
+    #[test]
+    fn rejects_expected_outside_http_range() {
+        for bad in [0, 7, 99, 600, 65_535] {
+            let err = config_with_expected(bad).unwrap_err();
+            assert!(
+                matches!(&err, ConfigError::Invalid(msg) if msg.contains("between 100 and 599")),
+                "for {bad}: {err}"
+            );
+        }
+    }
+
+    #[test]
+    fn accepts_expected_at_the_range_limits() {
+        assert!(config_with_expected(100).is_ok());
+        assert!(config_with_expected(599).is_ok());
+    }
+
+    #[test]
+    fn rejects_expected_that_does_not_fit_in_u16() {
+        let err = config_with_expected(70_000).unwrap_err();
+        assert!(matches!(err, ConfigError::Parse(_)));
     }
 
     #[test]

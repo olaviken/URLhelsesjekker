@@ -2,6 +2,8 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
+use crate::dates::format_date;
+
 /// Ett endepunkt som skal sjekkes.
 #[derive(Debug, Clone, Deserialize)]
 pub struct Target {
@@ -54,6 +56,24 @@ pub struct Redirect {
     pub ip: Option<String>,
 }
 
+/// Informasjon om TLS-sertifikatet til serveren som ga det siste svaret.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct CertInfo {
+    /// Siste gyldige dag (UTC), på formen `ÅÅÅÅ-MM-DD`.
+    pub expires: String,
+    /// Hele dager igjen til sertifikatet utløper. Negativt hvis det har utløpt.
+    pub days_remaining: i64,
+}
+
+impl CertInfo {
+    pub fn from_expiry(expires_unix: i64, now_unix: i64) -> Self {
+        CertInfo {
+            expires: format_date(expires_unix),
+            days_remaining: (expires_unix - now_unix).div_euclid(86_400),
+        }
+    }
+}
+
 /// Resultatet av én sjekk.
 #[derive(Debug, Clone, Serialize)]
 pub struct CheckResult {
@@ -71,6 +91,9 @@ pub struct CheckResult {
     /// Omdirigeringer som ble fulgt, i rekkefølge. Utelates fra JSON når tom.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub redirects: Vec<Redirect>,
+    /// Sertifikatinfo for https-mål. Utelates for http og når vi ikke fikk svar.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cert: Option<CertInfo>,
 }
 
 /// Ren funksjon uten I/O, enkel å teste.
@@ -117,6 +140,30 @@ mod tests {
                 code: 503,
                 expected: 200
             }
+        );
+    }
+
+    #[test]
+    fn cert_info_counts_whole_days() {
+        let now = 1_700_000_000;
+        let cert = CertInfo::from_expiry(now + 10 * 86_400 + 5, now);
+        assert_eq!(cert.expires, "2023-11-24");
+        assert_eq!(cert.days_remaining, 10);
+    }
+
+    #[test]
+    fn cert_info_rounds_down_partial_days() {
+        let now = 1_700_000_000;
+        assert_eq!(CertInfo::from_expiry(now + 86_399, now).days_remaining, 0);
+    }
+
+    #[test]
+    fn expired_cert_has_negative_days() {
+        let now = 1_700_000_000;
+        assert_eq!(CertInfo::from_expiry(now - 1, now).days_remaining, -1);
+        assert_eq!(
+            CertInfo::from_expiry(now - 3 * 86_400, now).days_remaining,
+            -3
         );
     }
 

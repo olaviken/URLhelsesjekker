@@ -3,17 +3,18 @@ name = "helsesjekker"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.88"
-description = "Kommandolinjeverktøy som sjekker mange nettadresser samtidig og rapporterer status som JSON"
 license = "MIT"
+description = "Concurrent HTTP health checker"
 repository = "https://github.com/olaviken/URLhelsesjekker"
 
 [dependencies]
 futures = "0.3.34"
 reqwest = "0.13.5"
-serde = { version = "1.0.229", features = ["derive"] }
-serde_json = "1.0.157"
-tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread", "signal", "time"] }
 toml = "1.2.3"
+x509-parser = "0.18.1"
 
 [dev-dependencies]
 wiremock = "0.6.5"
