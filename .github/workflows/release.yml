@@ -1,0 +1,40 @@
+name: Release
+
+# Kjører når du pusher en tag som starter med "v", for eksempel v0.1.0.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Bygg for ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            name: linux
+            binary: helsesjekker
+            asset: helsesjekker-linux-x86_64
+          - os: windows-latest
+            name: windows
+            binary: helsesjekker.exe
+            asset: helsesjekker-windows-x86_64.exe
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Bygg
+        run: cargo build --release --locked
+      - name: Gi filen riktig navn
+        shell: bash
+        run: cp "target/release/${{ matrix.binary }}" "${{ matrix.asset }}"
+      - name: Legg ved i release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ${{ matrix.asset }}
+          generate_release_notes: true
